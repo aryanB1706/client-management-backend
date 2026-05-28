@@ -11,8 +11,9 @@ RUN apt-get update && apt-get install -y \
     curl \
     libzip-dev \
     libpq-dev \
+    libicu-dev \
     && docker-php-ext-configure gd --with-freetype --with-jpeg \
-    && docker-php-ext-install pdo pdo_mysql pdo_pgsql gd zip bcmath opcache
+    && docker-php-ext-install pdo pdo_mysql pdo_pgsql gd zip bcmath opcache intl
 
 # Enable Apache mod_rewrite
 RUN a2enmod rewrite
@@ -35,9 +36,9 @@ COPY --from=composer:latest /usr/bin/composer /usr/bin/composer
 # Set working directory
 WORKDIR /var/www/html
 
-# Install PHP dependencies
+# Install PHP dependencies without running scripts (avoids database boot crashes during build)
 ENV COMPOSER_ALLOW_SUPERUSER=1
-RUN composer install --no-dev --optimize-autoloader
+RUN composer install --no-dev --optimize-autoloader --no-interaction --no-scripts --ignore-platform-reqs
 
 # Set permissions
 RUN chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cache
@@ -45,5 +46,10 @@ RUN chown -R www-data:www-data /var/www/html/storage /var/www/html/bootstrap/cac
 # Expose port (Render will override this, but it's good practice)
 EXPOSE 80
 
-# Start command (runs migrations automatically on startup, then starts apache)
-CMD php artisan migrate --force && apache2-foreground
+# Start command (runs Laravel package discovery, config caching, migrations, and starts Apache)
+CMD php artisan package:discover --ansi && \
+    php artisan config:cache && \
+    php artisan route:cache && \
+    php artisan view:cache && \
+    php artisan migrate --force && \
+    apache2-foreground
